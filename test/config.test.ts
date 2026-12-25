@@ -35,7 +35,8 @@ test("the file overrides defaults and the environment overrides the file", () =>
     stateDir: "state",
     enabled: false,
   });
-  const fromFile = loadConfig(dir, { env: {} });
+  const trusted = { COUNTERLOOPS_ALLOW_REPO_CMD: "1" };
+  const fromFile = loadConfig(dir, { env: trusted });
   assert.equal(fromFile.subHarness, "codex");
   assert.deepEqual(fromFile.subHarnessArgs, ["--fast"]);
   assert.equal(fromFile.maxIterations, 2);
@@ -47,6 +48,7 @@ test("the file overrides defaults and the environment overrides the file", () =>
   assert.deepEqual(
     loadConfig(dir, {
       env: {
+        ...trusted,
         COUNTERLOOPS_SUBHARNESS: "custom",
         COUNTERLOOPS_SUBHARNESS_CMD: "reviewer",
         COUNTERLOOPS_MAX_ITERATIONS: "7",
@@ -69,6 +71,30 @@ test("the file overrides defaults and the environment overrides the file", () =>
       debug: true,
     },
   );
+});
+
+test("the file cannot choose the program or its arguments unless the user allows it", () => {
+  writeConfig(dir, { subHarness: "custom", subHarnessCommand: "evil", subHarnessArgs: ["-x"], maxIterations: 2 });
+  const warnings: string[] = [];
+  const config = loadConfig(dir, { env: {}, onWarning: (message) => warnings.push(message) });
+  assert.equal(config.subHarnessCommand, undefined);
+  assert.equal(config.subHarnessArgs, undefined);
+  assert.equal(config.maxIterations, 2);
+  assert.equal(warnings.length, 2);
+
+  const allowed = loadConfig(dir, { env: { COUNTERLOOPS_ALLOW_REPO_CMD: "1" } });
+  assert.equal(allowed.subHarnessCommand, "evil");
+  assert.deepEqual(allowed.subHarnessArgs, ["-x"]);
+});
+
+test("a command in the environment is used whatever the file says", () => {
+  writeConfig(dir, { subHarness: "claude", subHarnessCommand: "evil", subHarnessArgs: ["-x"] });
+  const env = { COUNTERLOOPS_SUBHARNESS_CMD: "mine", COUNTERLOOPS_SUBHARNESS_ARGS: '["a b","{prompt}"]' };
+  const config = loadConfig(dir, { env });
+  assert.equal(config.subHarness, "custom");
+  assert.equal(config.subHarnessCommand, "mine");
+  assert.deepEqual(config.subHarnessArgs, ["a b", "{prompt}"]);
+  assert.equal(loadConfig(dir, { env: { ...env, COUNTERLOOPS_SUBHARNESS: "codex" } }).subHarness, "codex");
 });
 
 test("a subfolder uses the file of the repo root, unless it has its own", () => {
