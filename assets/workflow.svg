@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="542" viewBox="0 0 1240 542" role="img" aria-labelledby="title description">
+  <title id="title">CounterLoops commit review workflow</title>
+  <desc id="description">Save the request and Git HEAD. When the coding agent stops, end the turn unless it committed and has reviews left. A sub-harness summarizes the changes and asks the coding agent to verify completion. Repeat until no new commit or the review limit.</desc>
+  <defs>
+    <radialGradient id="midnight" r="68%">
+      <stop stop-color="#1b2850"/>
+      <stop offset="1" stop-color="#080b18"/>
+    </radialGradient>
+    <linearGradient id="cool" gradientUnits="userSpaceOnUse" x1="36" x2="1204">
+      <stop stop-color="#60fff7"/>
+      <stop offset=".48" stop-color="#24bfff"/>
+      <stop offset="1" stop-color="#7365ff"/>
+    </linearGradient>
+    <linearGradient id="warm" gradientUnits="userSpaceOnUse" x1="1204" x2="36">
+      <stop stop-color="#ffbf59"/>
+      <stop offset=".47" stop-color="#ff745f"/>
+      <stop offset="1" stop-color="#ff398d"/>
+    </linearGradient>
+    <style>
+      text { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; font-size: 22px; fill: #d3def6 }
+      .heading { font-size: 27px; font-weight: bold; fill: #fff }
+      .label { font-size: 18px; font-weight: bold; letter-spacing: 2px }
+      .hook { font-size: 19px; fill: #9dcaff }
+      .icon { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round }
+    </style>
+  </defs>
+  <rect width="1240" height="542" rx="34" fill="url(#midnight)"/>
+
+  <!-- Prompt, work and stop hooks -->
+  <g fill="#101b33" stroke="url(#cool)" stroke-width="2">
+    <rect x="36" y="36" width="314" height="174" rx="22"/>
+    <rect x="410" y="36" width="250" height="174" rx="22"/>
+    <rect x="720" y="36" width="276" height="174" rx="22"/>
+    <rect x="1056" y="91" width="148" height="64" rx="32"/>
+  </g>
+  <path fill="url(#cool)" d="M350 120h36v-7l15 10-15 10v-7h-36z M660 120h36v-7l15 10-15 10v-7h-36z M996 120h36v-7l15 10-15 10v-7h-36z"/>
+  <g class="icon" stroke="url(#cool)">
+    <path d="M64 60h25q4 0 4 4v13q0 4-4 4H74l-10 8v-8q-4 0-4-4V64q0-4 4-4z M69 70h15"/>
+    <path d="M443 63l-10 10 10 10m17-20 10 10-10 10m-3-24-10 28"/>
+    <path d="M747 73h8m18 0h8 M773 73a9 9 0 1 1-18 0 9 9 0 1 1 18 0"/>
+  </g>
+  <text x="108" y="80" class="label" style="fill:#60fff7">USER REQUEST</text>
+  <text x="60" y="122" class="heading">Save with Git HEAD</text>
+  <text x="60" y="159" class="hook">UserPromptSubmit</text>
+  <text x="60" y="185" class="hook">or BeforeAgent</text>
+
+  <text x="485" y="80" class="label" style="fill:#53d9ff">WORK</text>
+  <text x="434" y="122" class="heading">Coding agent</text>
+  <text x="434" y="159">Edits files and</text>
+  <text x="434" y="185" style="font-size:21px">may run git commit</text>
+
+  <text x="796" y="80" class="label" style="fill:#9caaff">STOP CHECK</text>
+  <text x="744" y="122" class="heading">New commit?</text>
+  <text x="744" y="159" class="hook">Stop or AfterAgent</text>
+  <text x="744" y="185" class="hook">Default limit: 5 reviews</text>
+  <g text-anchor="middle">
+    <text x="1130" y="72" style="fill:#c5c6ff">No or at limit</text>
+    <text x="1130" y="131" class="heading">End turn</text>
+  </g>
+
+  <!-- Review flows right to left, then returns to the coding agent. -->
+  <g fill="#1e172c" stroke="url(#warm)" stroke-width="2">
+    <rect x="720" y="308" width="484" height="198" rx="22"/>
+    <rect x="36" y="308" width="624" height="198" rx="22"/>
+  </g>
+  <path fill="url(#warm)" d="M855 210h6v74h7l-10 15-10-15h7z M720 404h-36v-7l-15 10 15 10v-7h36z M532 308v-74h-7l10-15 10 15h-7v74z"/>
+  <text x="884" y="266" style="fill:#ffbf7e">Yes and under limit</text>
+  <path class="icon" stroke="#ff619d" d="M68 244l-9 8 9 8m-8-8h17a10 10 0 0 1 0 20H65"/>
+  <text x="105" y="266" class="label" style="fill:#ff80ab">COUNTER-LOOP</text>
+
+  <path class="icon" stroke="#ffb359" d="M778 346a12 12 0 1 1-24 0 12 12 0 1 1 24 0 M775 355l10 10"/>
+  <text x="800" y="359" class="heading">Sub-harness reviewer</text>
+  <text x="752" y="402">Summarizes the commit message,</text>
+  <text x="752" y="434">file statistics and diff in</text>
+  <text x="752" y="466">one paragraph.</text>
+
+  <path class="icon" stroke="#ff619d" d="M67 346l32-12-10 31-7-12z M82 353l17-19"/>
+  <text x="115" y="359" class="heading">Verification follow-up</text>
+  <text x="68" y="402">The user asked <tspan fill="#ff91b6">&lt;user&gt;...&lt;/user&gt;</tspan></text>
+  <text x="68" y="434">The commit does <tspan fill="#ffae88">&lt;commit&gt;...&lt;/commit&gt;</tspan></text>
+  <text x="68" y="466">is the task really complete?</text>
+</svg>
