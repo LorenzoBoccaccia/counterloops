@@ -167,9 +167,10 @@ test("auto prefers the active harness, then goes by the fixed order", () => {
   const codex = fakeProgram(bin, "codex");
   const pi = fakeProgram(bin, "pi");
   const env = { PATH: bin };
-  const resolve = (activeHarness: "pi" | "claude") => resolveSubHarness({ ...DEFAULT_CONFIG }, { env, activeHarness });
+  const resolve = (activeHarness: "pi" | "claude" | "agy") => resolveSubHarness({ ...DEFAULT_CONFIG }, { env, activeHarness });
   assert.deepEqual(resolve("pi"), { name: "pi", command: pi, args: ["-p", "--no-tools"] });
   assert.deepEqual(resolve("claude"), { name: "codex", command: codex, args: ["exec", "--sandbox", "read-only", "-"] });
+  assert.deepEqual(resolve("agy"), { name: "codex", command: codex, args: ["exec", "--sandbox", "read-only", "-"] });
   assert.throws(() => resolveSubHarness({ ...DEFAULT_CONFIG }, { env: { PATH: "" } }), /not found on PATH/);
   assert.throws(() => resolveSubHarness({ ...DEFAULT_CONFIG, subHarness: "gemini" }, { env }), /gemini not found/);
 });

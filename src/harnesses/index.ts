@@ -1,4 +1,5 @@
 import type { HarnessName } from "../types.js";
+import { agyAdapter } from "./agy.js";
 import { claudeAdapter } from "./claude.js";
 import { codexAdapter } from "./codex.js";
 import { geminiAdapter } from "./gemini.js";
@@ -8,7 +9,7 @@ import { piAdapter } from "./pi.js";
 import type { HarnessAdapter } from "./types.js";
 
 export * from "./types.js";
-export { claudeAdapter, codexAdapter, geminiAdapter, kiroAdapter, opencodeAdapter, piAdapter };
+export { agyAdapter, claudeAdapter, codexAdapter, geminiAdapter, kiroAdapter, opencodeAdapter, piAdapter };
 
 const ADAPTERS: Readonly<Record<HarnessName, HarnessAdapter>> = {
   claude: claudeAdapter,
@@ -16,6 +17,7 @@ const ADAPTERS: Readonly<Record<HarnessName, HarnessAdapter>> = {
   gemini: geminiAdapter,
   opencode: opencodeAdapter,
   pi: piAdapter,
+  agy: agyAdapter,
   kiro: kiroAdapter,
 };
 

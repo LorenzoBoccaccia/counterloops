@@ -1,14 +1,14 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { findOnPath, findProgram, getEnvValue } from "./exec.js";
-import type { CommitDetails, CounterLoopsConfig, HarnessName, ReviewerName, SubHarnessSpec } from "./types.js";
+import type { BuiltInSubHarnessName, CommitDetails, CounterLoopsConfig, HarnessName, SubHarnessSpec } from "./types.js";
 
 /** Set to "1" for sub-harnesses, whose own hooks must then do nothing. */
 export const SUBHARNESS_GUARD_VARIABLE = "COUNTERLOOPS_SUBHARNESS";
 /** Stands for the prompt in the arguments of a custom sub-harness. */
 export const PROMPT_PLACEHOLDER = "{prompt}";
 
-const AUTO_ORDER: readonly ReviewerName[] = ["claude", "codex", "gemini", "opencode", "pi"];
+const AUTO_ORDER: readonly BuiltInSubHarnessName[] = ["claude", "codex", "gemini", "opencode", "pi"];
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_PARAGRAPH_CHARS = 2_000;
 /** Commit messages shorter than this say too little without the list of files. */
@@ -19,11 +19,10 @@ const TERSE_MESSAGE_CHARS = 60;
  * its answer, and, where it has an option for that, cannot change anything: a
  * commit may contain text that tries to instruct the model.
  *
- * Kiro CLI is not one of them: `kiro-cli chat --no-interactive` has not been
- * verified to read its prompt from stdin and print only the answer, so it can
- * review only as a "custom" sub-harness.
+ * Kiro CLI and Antigravity are not among them; see README.md for using Kiro
+ * CLI as a "custom" sub-harness.
  */
-const BUILT_IN_ARGS: Readonly<Record<ReviewerName, (extra: string[]) => string[]>> = {
+const BUILT_IN_ARGS: Readonly<Record<BuiltInSubHarnessName, (extra: string[]) => string[]>> = {
   claude: (extra) => ["-p", "--output-format", "text", "--tools", "", ...extra],
   codex: (extra) => ["exec", "--sandbox", "read-only", ...extra, "-"],
   gemini: (extra) => [...extra, "-p", ""],
@@ -112,18 +111,18 @@ export function resolveSubHarness(
     return { name: "custom", command: program, args: [...extra] };
   }
 
-  const candidates: ReviewerName[] = config.subHarness === "auto"
-    ? [...new Set([...(options.activeHarness ? [options.activeHarness] : []), ...AUTO_ORDER])].filter(isReviewer)
+  const preferred =
+    options.activeHarness && Object.hasOwn(BUILT_IN_ARGS, options.activeHarness)
+      ? [options.activeHarness as BuiltInSubHarnessName]
+      : [];
+  const candidates = config.subHarness === "auto"
+    ? [...new Set([...preferred, ...AUTO_ORDER])]
     : [config.subHarness];
   for (const name of candidates) {
     const program = findOnPath(name, env);
     if (program !== null) return { name, command: program, args: BUILT_IN_ARGS[name](extra) };
   }
   throw new Error(`${candidates.join(", ")} not found on PATH`);
-}
-
-function isReviewer(name: HarnessName): name is ReviewerName {
-  return Object.hasOwn(BUILT_IN_ARGS, name);
 }
 
 /**

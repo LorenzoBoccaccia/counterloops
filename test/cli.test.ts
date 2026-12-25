@@ -152,6 +152,36 @@ test("kiro is a harness to install into, but no built-in sub-harness", async () 
   assert.match(refused.stderr, /unknown sub-harness "kiro"/);
 });
 
+test("a session of agy: camelCase payloads gate PreInvocation and return continue on Stop", () => {
+  const agyHook = (event: string, payload: object) => {
+    const { status, stdout, stderr } = run(["hook", "agy", event], {
+      input: JSON.stringify({ conversationId: "conv-1", cwd: repo, ...payload }),
+    });
+    assert.equal(stderr, "");
+    assert.equal(status, 0);
+    return JSON.parse(stdout);
+  };
+
+  commitFile(repo, "base", "base", "Base");
+  assert.deepEqual(agyHook("PreInvocation", { invocationNum: 0, lastUserInput: "Build <it> & \"more\"\nüñí" }), {});
+
+  commitFile(repo, "one", "one", "Add one");
+  // Mid-turn PreInvocation must not reset baselineCommit or lastUserMessage.
+  assert.deepEqual(agyHook("PreInvocation", { invocationNum: 1, lastUserInput: "Build <it> & \"more\"\nüñí" }), {});
+  assert.deepEqual(
+    agyHook("PostToolUse", { toolCall: { name: "run_command", args: { CommandLine: "git commit -m x" } } }),
+    {},
+  );
+
+  const message =
+    "The user asked <user>Build <it> & \"more\"\nüñí</user> The commit does <commit>It does: Add one</commit> is the task really complete? ";
+  assert.deepEqual(agyHook("Stop", { continuationActive: false, executionNum: 1 }), {
+    decision: "continue",
+    reason: message,
+  });
+  assert.deepEqual(agyHook("Stop", { continuationActive: true, executionNum: 2, fullyIdle: true }), {});
+});
+
 test("a hook answers whatever it is given, and explains itself on stderr only", () => {
   const valid = JSON.stringify({ session_id: "s1", cwd: repo });
   for (const [args, input, answer] of [
@@ -194,6 +224,7 @@ test("install, status and uninstall for all harnesses in --config-dir", () => {
     path.join("opencode", "plugins", "counterloops.ts"),
     path.join("pi", "extensions", "counterloops.ts"),
     path.join("kiro", "hooks", "counterloops.json"),
+    path.join("agy", "hooks.json"),
   ].map((file) => path.join(configDir, file));
 
   const installed = run(["install", "all", ...where]);
@@ -202,16 +233,16 @@ test("install, status and uninstall for all harnesses in --config-dir", () => {
     assert.ok(installed.stdout.includes(`installed in ${file}`), file);
     assert.ok(fs.existsSync(file), file);
   }
-  assert.equal(run(["install", "all", ...where]).stdout.match(/already installed in/g)?.length, 6);
+  assert.equal(run(["install", "all", ...where]).stdout.match(/already installed in/g)?.length, 7);
 
   const before = files.map((file) => fs.readFileSync(file, "utf8"));
   const status = run(["status", ...where]);
   assert.equal(status.status, 0);
-  assert.equal(status.stdout.match(/: installed \(/g)?.length, 6);
+  assert.equal(status.stdout.match(/: installed \(/g)?.length, 7);
   assert.deepEqual(files.map((file) => fs.readFileSync(file, "utf8")), before);
 
-  assert.equal(run(["uninstall", "all", ...where]).stdout.match(/removed from/g)?.length, 6);
-  assert.equal(run(["uninstall", "all", ...where]).stdout.match(/nothing to remove in/g)?.length, 6);
+  assert.equal(run(["uninstall", "all", ...where]).stdout.match(/removed from/g)?.length, 7);
+  assert.equal(run(["uninstall", "all", ...where]).stdout.match(/nothing to remove in/g)?.length, 7);
   assert.doesNotMatch(run(["status", ...where]).stdout, /: installed \(/);
 
   // Neither the project nor the home folder was touched.
@@ -236,8 +267,9 @@ test("--global uses the home folder that it is given", async () => {
   const io = { env: {}, cwd: repo, home, stdout: (text: string) => void lines.push(text) };
   assert.equal(await runCli(["install", "all", "--global"], io), 0);
   assert.deepEqual(fs.readdirSync(home).sort(), [".claude", ".codex", ".config", ".gemini", ".kiro", ".pi"]);
+  assert.ok(fs.existsSync(path.join(home, ".gemini", "config", "hooks.json")));
   assert.equal(await runCli(["status", "--global"], io), 0);
-  assert.equal(lines.filter((line) => /: installed \(/.test(line)).length, 6);
+  assert.equal(lines.filter((line) => /: installed \(/.test(line)).length, 7);
   assert.equal(await runCli(["uninstall", "all", "--global"], io), 0);
   assert.deepEqual(fs.readdirSync(repo), [".git"]);
 });
@@ -249,7 +281,7 @@ test("a failure for one harness does not keep the others from being installed", 
   const { status, stdout, stderr } = run(["install", "all", "--config-dir", configDir]);
   assert.equal(status, 1);
   assert.match(stderr, /^Claude Code: failed: /);
-  assert.equal(stdout.match(/: installed in/g)?.length, 5);
+  assert.equal(stdout.match(/: installed in/g)?.length, 6);
 });
 
 test("status shows the repository, the settings and the session", () => {
