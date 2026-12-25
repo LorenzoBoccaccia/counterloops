@@ -10,7 +10,7 @@ CounterLoops asks your coding agent to compare what it committed with what you a
 
 <img src="assets/workflow.svg" alt="CounterLoops saves the request and Git HEAD. Each new commit triggers a summary for the coding agent to verify against the request. The turn ends when there is no new commit or the review limit is reached.">
 
-CounterLoops records the request at `UserPromptSubmit` or `BeforeAgent`, watches for commits at `PostToolUse` or `AfterTool`, and checks Git at `Stop` or `AfterAgent`. OpenCode and Pi use a native plugin and extension respectively.
+CounterLoops records the request at `UserPromptSubmit`, `BeforeAgent`, or `PreInvocation` (on initial invocation), watches for commits at `PostToolUse` or `AfterTool`, and checks Git at `Stop` or `AfterAgent`. OpenCode and Pi use a native plugin and extension respectively.
 
 When a new commit appears, CounterLoops sends the commit message, file statistics and a bounded diff to a second CLI session (the **sub-harness**). It asks for one paragraph describing what actually changed. The main agent receives this follow-up:
 
@@ -57,7 +57,7 @@ counterloops -h | --help
 counterloops -v | --version
 ```
 
-- **Install and uninstall** target `claude`, `codex`, `gemini`, `opencode`, `pi` or `all`. Project settings are the default. Set `--cwd` to choose another project.
+- **Install and uninstall** target `claude`, `codex`, `gemini`, `opencode`, `pi`, `agy` or `all`. Project settings are the default. Set `--cwd` to choose another project.
 - **Scope** can be changed with either `--global` for user settings or `--config-dir <dir>` for an explicit folder. With `all`, the latter uses `<dir>/<harness>` for each harness.
 - **Hook command** defaults to the local build's absolute `dist/cli.js` path. Keep the build in place or supply a command with `--bin`, such as `--bin "npx --yes counterloops"` if the package is available from your registry.
 - **Status** reports the repository, effective configuration and installed hooks. Add `--session <id>` to inspect saved session state.
@@ -75,7 +75,9 @@ Exit codes are `0` for success, `1` for failure and `2` for usage errors. The ho
 | Gemini CLI | `.gemini/settings.json` | `~/.gemini/settings.json` | `GEMINI_CLI_HOME` (parent of `.gemini`) |
 | OpenCode | `.opencode/plugins/counterloops.ts` | `~/.config/opencode/plugins/counterloops.ts` | `OPENCODE_CONFIG_DIR` or `XDG_CONFIG_HOME` (parent of `opencode`) |
 | Pi | `.pi/extensions/counterloops.ts` | `~/.pi/agent/extensions/counterloops.ts` | `PI_CODING_AGENT_DIR` |
+| Antigravity (`agy`) | `.agents/hooks.json` | `~/.gemini/config/hooks.json` | — |
 
+- **Antigravity (`agy`)** requires a trusted folder for project installs and a restart after installing or changing hooks. CounterLoops writes its hooks under the `"counterloops"` top-level key and leaves other named hooks untouched.
 - **Claude Code** [limits consecutive stop-hook continuations](https://code.claude.com/docs/en/hooks#stop) to eight by default. Tool calls reset the count. Adjust it with `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`.
 - **Codex** requires approval through `/hooks` for new or changed hooks. Project hooks also require a trusted project.
 - **Gemini CLI and Pi** require trusted folders for project installs. In Pi, run `/reload` or restart.
@@ -108,7 +110,7 @@ CounterLoops reads `.counterloops.json` in the working directory, falling back t
 
 ### Reviewer selection and trust
 
-In `auto` mode, CounterLoops prefers the active harness, then looks on `PATH` for Claude, Codex, Gemini, OpenCode and Pi in that order. Each child receives `COUNTERLOOPS_SUBHARNESS=1` to prevent recursive reviews. In the parent, set the same variable to a name such as `claude` to select a reviewer.
+In `auto` mode, CounterLoops prefers the active harness, then looks on `PATH` for Claude, Codex, Gemini, OpenCode and Pi in that order. Antigravity (`agy`) is not included as a built-in reviewer because `agy -p` expects an inline prompt and has no `--no-tools` flag, so Antigravity sessions fall back in `auto` mode to the first available built-in reviewer (or the commit message if none is installed); you can still configure `agy` explicitly as a `custom` reviewer with `COUNTERLOOPS_SUBHARNESS_CMD=agy` and `COUNTERLOOPS_SUBHARNESS_ARGS='["--no-server","--output-format","text","--disable-slash-commands","-p","{prompt}"]'`. Each child receives `COUNTERLOOPS_SUBHARNESS=1` to prevent recursive reviews. In the parent, set the same variable to a name such as `claude` to select a reviewer.
 
 Treat commit content as untrusted. CounterLoops asks every reviewer to ignore instructions in the diff and avoid tools. It also uses `claude --tools ""`, `codex --sandbox read-only`, `opencode --agent plan` and `pi --no-tools`. Gemini receives the instruction through the prompt alone. Review your chosen CLI's permissions and data handling before sending sensitive changes.
 

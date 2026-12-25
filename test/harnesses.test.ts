@@ -16,6 +16,7 @@ beforeEach(() => {
 afterEach(() => removeDir(dir));
 
 const JSON_HARNESSES = ["claude", "codex", "gemini"] as const;
+const SNAKE_PAYLOAD_HARNESSES = ["claude", "codex", "gemini", "opencode", "pi"] as const;
 const PLUGIN_HARNESSES = ["opencode", "pi"] as const;
 const FILES: Record<HarnessName, string> = {
   claude: "settings.json",
@@ -23,6 +24,7 @@ const FILES: Record<HarnessName, string> = {
   gemini: "settings.json",
   opencode: path.join("plugins", "counterloops.ts"),
   pi: path.join("extensions", "counterloops.ts"),
+  agy: "hooks.json",
 };
 
 const read = (file: string) => JSON.parse(fs.readFileSync(file, "utf8"));
@@ -37,6 +39,7 @@ test("only a blocked stop is answered with the message, in the harness's own for
     gemini: { decision: "deny", reason: message },
     opencode: { action: "block", message },
     pi: { action: "block", message },
+    agy: { decision: "continue", reason: message },
   };
   for (const name of HARNESS_NAMES) {
     const adapter = getHarnessAdapter(name);
@@ -49,7 +52,7 @@ test("only a blocked stop is answered with the message, in the harness's own for
 
 test("payloads are read", () => {
   const base = { session_id: "s", cwd: dir, transcript_path: "t.jsonl" };
-  for (const name of HARNESS_NAMES) {
+  for (const name of SNAKE_PAYLOAD_HARNESSES) {
     const adapter = getHarnessAdapter(name);
     const common = { harness: name, sessionId: "s", cwd: dir, transcriptPath: "t.jsonl" };
 
@@ -75,15 +78,100 @@ test("payloads are read", () => {
   assert.equal(parse({ tool_response: "text" }).toolSucceeded, undefined);
 });
 
+test("Antigravity camelCase protojson payloads are read and PreInvocation is gated", () => {
+  const adapter = getHarnessAdapter("agy");
+  const base = {
+    conversationId: "conv-1",
+    cwd: dir,
+    lastUserInput: "Ship it",
+    transcriptPath: "t.jsonl",
+    hookEventName: "PreInvocation",
+  };
+  const common = { harness: "agy", sessionId: "conv-1", cwd: dir, transcriptPath: "t.jsonl" };
+
+  // invocationNum === 0 and omitted protojson default both record the user prompt.
+  const firstRound = { ...base, invocationNum: 0 };
+  assert.deepEqual(adapter.parseInput("user-prompt", firstRound), {
+    ...common,
+    event: "user-prompt",
+    prompt: "Ship it",
+    raw: firstRound,
+  });
+  assert.deepEqual(adapter.parseInput("user-prompt", base), {
+    ...common,
+    event: "user-prompt",
+    prompt: "Ship it",
+    raw: base,
+  });
+
+  // Mid-turn rounds and continuation turns omit prompt so baseline state is not reset.
+  const secondRound = { ...base, invocationNum: 1 };
+  assert.deepEqual(adapter.parseInput("user-prompt", secondRound), {
+    ...common,
+    event: "user-prompt",
+    raw: secondRound,
+  });
+  const continuedRound = { ...base, invocationNum: 0, continuationActive: true };
+  assert.deepEqual(adapter.parseInput("user-prompt", continuedRound), {
+    ...common,
+    event: "user-prompt",
+    stopHookActive: true,
+    raw: continuedRound,
+  });
+
+  const tool = {
+    ...base,
+    hookEventName: "PostToolUse",
+    toolCall: { name: "run_command", args: { CommandLine: "git commit -m ok" } },
+  };
+  assert.deepEqual(adapter.parseInput("post-tool", tool), {
+    ...common,
+    event: "post-tool",
+    toolName: "run_command",
+    toolCommand: "git commit -m ok",
+    raw: tool,
+  });
+  assert.equal(adapter.parseInput("post-tool", { ...tool, error: "exit status 1" }).toolSucceeded, false);
+  assert.equal(adapter.parseInput("post-tool", { ...tool, error: { message: "boom" } }).toolSucceeded, false);
+  assert.equal(adapter.parseInput("post-tool", { ...tool, error: "" }).toolSucceeded, undefined);
+
+  const stop = {
+    ...base,
+    hookEventName: "Stop",
+    continuationActive: true,
+    executionNum: 2,
+    terminationReason: "NO_TOOL_CALL",
+    fullyIdle: true,
+  };
+  assert.deepEqual(adapter.parseInput("stop", stop), {
+    ...common,
+    event: "stop",
+    stopHookActive: true,
+    raw: stop,
+  });
+
+  for (const bad of [null, [], "x", {}, { cwd: dir }, { conversationId: "" }]) {
+    assert.throws(() => adapter.parseInput("stop", bad));
+  }
+});
+
 test("the settings folders are those that the harnesses read", () => {
   const home = path.join(dir, "home");
-  const projects = { claude: ".claude", codex: ".codex", gemini: ".gemini", opencode: ".opencode", pi: ".pi" };
+  const projects: Record<HarnessName, string> = {
+    claude: ".claude",
+    codex: ".codex",
+    gemini: ".gemini",
+    opencode: ".opencode",
+    pi: ".pi",
+    agy: ".agents",
+  };
   const globals: Record<HarnessName, string> = {
     claude: path.join(home, ".claude"),
     codex: path.join(home, ".codex"),
     gemini: path.join(home, ".gemini"),
     opencode: path.join(home, ".config", "opencode"),
     pi: path.join(home, ".pi", "agent"),
+    agy: path.join(home, ".gemini", "config"),
   };
   for (const name of HARNESS_NAMES) {
     assert.equal(getHarnessAdapter(name).projectConfigDir(dir), path.join(dir, projects[name]));
@@ -187,6 +275,81 @@ test("settings that cannot be read safely are not touched", () => {
   assert.deepEqual(fs.readdirSync(dir), ["settings.json"]);
 });
 
+test("Antigravity hooks.json installs flat/grouped hooks under counterloops and preserves other hooks", () => {
+  const adapter = getHarnessAdapter("agy");
+  const folder = path.join(dir, "agy");
+  const file = path.join(folder, "hooks.json");
+  const original = {
+    "other-guard": {
+      Stop: [{ type: "command", command: "notify done", timeout: 10 }],
+    },
+  };
+  fs.mkdirSync(folder);
+  const text = `${JSON.stringify(original, null, "\t").replaceAll("\n", "\r\n")}\r\n`;
+  fs.writeFileSync(file, text);
+  assert.equal(adapter.getState(folder), "absent");
+
+  const first = adapter.install(folder, { bin: "my counterloops" });
+  assert.equal(first.file, file);
+  assert.equal(first.changed, true);
+  assert.equal(adapter.getState(folder), "installed");
+
+  const parsed = read(file);
+  assert.deepEqual(parsed["other-guard"], original["other-guard"]);
+  assert.deepEqual(parsed.counterloops, {
+    PreInvocation: [{ type: "command", command: "my counterloops hook agy user-prompt", timeout: 180 }],
+    PostToolUse: [
+      {
+        matcher: "run_command",
+        hooks: [{ type: "command", command: "my counterloops hook agy post-tool", timeout: 180 }],
+      },
+    ],
+    Stop: [{ type: "command", command: "my counterloops hook agy stop", timeout: 180 }],
+  });
+
+  // Installing twice is a no-op; a higher timeout updates seconds.
+  const installed = fs.readFileSync(file, "utf8");
+  assert.equal(adapter.install(folder, { bin: "my counterloops" }).changed, false);
+  assert.equal(fs.readFileSync(file, "utf8"), installed);
+  assert.equal(adapter.install(folder, { bin: "loops", timeoutMs: 360_000 }).changed, true);
+  assert.equal(read(file).counterloops.Stop[0].command, "loops hook agy stop");
+  assert.equal(read(file).counterloops.Stop[0].timeout, 360);
+
+  // Uninstalling removes only counterloops and restores the original file byte-for-byte.
+  assert.equal(adapter.uninstall(folder).changed, true);
+  assert.equal(fs.readFileSync(file, "utf8"), text);
+  assert.equal(adapter.getState(folder), "absent");
+  assert.equal(adapter.uninstall(folder).changed, false);
+
+  // User handlers inside counterloops are preserved, and missing events report incomplete.
+  adapter.install(folder, { bin: "loops" });
+  const mixed = read(file);
+  const extraFlat = { type: "command", command: "mine-stop", timeout: 15 };
+  const extraGrouped = { type: "command", command: "mine-tool", timeout: 15 };
+  mixed.counterloops.Stop.push(extraFlat);
+  mixed.counterloops.PostToolUse[0].hooks.push(extraGrouped);
+  delete mixed.counterloops.PreInvocation;
+  fs.writeFileSync(file, JSON.stringify(mixed));
+  assert.equal(adapter.getState(folder), "incomplete");
+  adapter.install(folder, { bin: "loops" });
+  assert.equal(adapter.getState(folder), "installed");
+  adapter.uninstall(folder);
+  assert.deepEqual(read(file), {
+    "other-guard": original["other-guard"],
+    counterloops: {
+      PostToolUse: [{ matcher: "run_command", hooks: [extraGrouped] }],
+      Stop: [extraFlat],
+    },
+  });
+
+  // Invalid hooks.json is never modified.
+  for (const bad of ['{ "a": 1, // comment\n}', "[]", '{"counterloops":[]}', '{"counterloops":{"Stop":{}}}']) {
+    fs.writeFileSync(file, bad);
+    assert.throws(() => adapter.install(folder), /left as it is/);
+    assert.equal(fs.readFileSync(file, "utf8"), bad);
+  }
+});
+
 test("uninstalling where nothing is installed creates nothing", () => {
   for (const name of HARNESS_NAMES) {
     assert.equal(getHarnessAdapter(name).uninstall(path.join(dir, name)).changed, false);
@@ -240,6 +403,23 @@ test("the hook commands work in the shells that the harnesses use", () => {
       assert.equal(result.stdout.trim(), "{}", `${name} in ${shell}: ${result.stderr}`);
       assert.equal(result.stderr, "", `${name} in ${shell}`);
     }
+  }
+  const agyShells: [string, string[]][] =
+    process.platform === "win32"
+      ? [["cmd.exe", ["/C"]], ["powershell.exe", ["-NoProfile", "-Command"]]]
+      : [["sh", ["-c"]]];
+  const agyCommand: string = read(getHarnessAdapter("agy").install(path.join(dir, "agy")).file).counterloops.Stop[0].command;
+  for (const [shell, args] of agyShells) {
+    const isCmd = shell === "cmd.exe";
+    const result = spawnSync(shell, [...args, isCmd ? `"${agyCommand}"` : agyCommand], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, COUNTERLOOPS_SUBHARNESS: "" },
+      input: JSON.stringify({ conversationId: "s", cwd: dir }),
+      windowsVerbatimArguments: isCmd,
+    });
+    assert.equal(result.stdout.trim(), "{}", `agy in ${shell}: ${result.stderr}`);
+    assert.equal(result.stderr, "", `agy in ${shell}`);
   }
 });
 

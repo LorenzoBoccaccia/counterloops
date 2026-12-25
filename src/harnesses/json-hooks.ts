@@ -42,7 +42,7 @@ export function jsonHooks(format: JsonHooksFormat) {
       const command = shellCommand(options, format.usesCmd);
       const timeoutMs = Math.max(DEFAULT_HOOK_TIMEOUT_MS, options.timeoutMs ?? 0);
 
-      return update(path.join(configDir, format.fileName), (settings) => {
+      return updateJsonFile(path.join(configDir, format.fileName), (settings) => {
         const hooks = readHooks(settings) ?? {};
         for (const [name, event] of Object.entries(format.events)) {
           const wanted: JsonObject = {
@@ -69,7 +69,7 @@ export function jsonHooks(format: JsonHooksFormat) {
     uninstall(configDir: string): ChangeResult {
       const file = path.join(configDir, format.fileName);
       if (readTextFile(file) === null) return { file, changed: false };
-      return update(file, (settings) => {
+      return updateJsonFile(file, (settings) => {
         const hooks = readHooks(settings);
         if (hooks === null) return;
         const names = Object.keys(hooks).filter((name) => groupsOf(hooks, name).some(hasOwn));
@@ -84,7 +84,7 @@ export function jsonHooks(format: JsonHooksFormat) {
 
     getState(configDir: string): InstallState {
       const file = path.join(configDir, format.fileName);
-      const hooks = readHooks(parseSettings(file, readTextFile(file))) ?? {};
+      const hooks = readHooks(parseJsonObject(file, readTextFile(file))) ?? {};
       const found = eventNames.filter((name) => groupsOf(hooks, name).some(hasOwn));
       if (found.length === 0) return "absent";
       return found.length === eventNames.length ? "installed" : "incomplete";
@@ -93,9 +93,9 @@ export function jsonHooks(format: JsonHooksFormat) {
 }
 
 /** Changes the settings in `file`, which is only written if they differ. */
-function update(file: string, change: (settings: JsonObject) => void): ChangeResult {
+export function updateJsonFile(file: string, change: (settings: JsonObject) => void): ChangeResult {
   const text = readTextFile(file);
-  const settings = parseSettings(file, text);
+  const settings = parseJsonObject(file, text);
   const before = structuredClone(settings);
   try {
     change(settings);
@@ -109,7 +109,7 @@ function update(file: string, change: (settings: JsonObject) => void): ChangeRes
   return { file, changed: true };
 }
 
-function parseSettings(file: string, text: string | null): JsonObject {
+export function parseJsonObject(file: string, text: string | null): JsonObject {
   if (text === null || text.trim() === "") return {};
   let parsed: unknown;
   try {
