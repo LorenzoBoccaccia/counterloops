@@ -14,7 +14,7 @@ export const DEFAULT_CONFIG: Readonly<CounterLoopsConfig> = Object.freeze({
   debug: false,
 });
 
-const SUB_HARNESSES: readonly SubHarnessName[] = [
+export const SUB_HARNESS_NAMES: readonly SubHarnessName[] = [
   "claude",
   "codex",
   "gemini",
@@ -148,7 +148,7 @@ function applySettings(
     return undefined;
   };
 
-  config.subHarness = take("subHarness", isSubHarness, `one of ${SUB_HARNESSES.join(", ")}`) ?? config.subHarness;
+  config.subHarness = take("subHarness", isSubHarness, `one of ${SUB_HARNESS_NAMES.join(", ")}`) ?? config.subHarness;
   config.maxIterations = take("maxIterations", isPositiveInteger, "a positive integer") ?? config.maxIterations;
   config.timeoutMs = take("timeoutMs", isPositiveInteger, "a positive integer") ?? config.timeoutMs;
   config.diffMaxChars = take("diffMaxChars", isPositiveInteger, "a positive integer") ?? config.diffMaxChars;
@@ -164,7 +164,7 @@ function applySettings(
 }
 
 function isSubHarness(value: unknown): value is SubHarnessName {
-  return (SUB_HARNESSES as readonly unknown[]).includes(value);
+  return (SUB_HARNESS_NAMES as readonly unknown[]).includes(value);
 }
 
 function isPositiveInteger(value: unknown): value is number {
