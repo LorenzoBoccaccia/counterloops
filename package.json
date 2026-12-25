@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Harness hooks that have a second agent review each commit before a turn ends",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=20.0.0"
   },
