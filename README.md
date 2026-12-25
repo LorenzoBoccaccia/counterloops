@@ -8,17 +8,7 @@ CounterLoops asks your coding agent to compare what it committed with what you a
 
 ## How it works
 
-```mermaid
-flowchart TD
-    A[Save the user request and Git HEAD] --> B[Agent works]
-    B --> C{New commit at stop?}
-    C -->|No| D[End turn]
-    C -->|Yes| E{Review limit reached?}
-    E -->|Yes| D
-    E -->|No| F[Second agent summarizes changes]
-    F --> G[Main agent checks the summary against the request]
-    G --> B
-```
+<img src="assets/workflow.svg" alt="CounterLoops saves the request and Git HEAD. Each new commit triggers a summary for the coding agent to verify against the request. The turn ends when there is no new commit or the review limit is reached.">
 
 CounterLoops records the request at `UserPromptSubmit` or `BeforeAgent`, watches for commits at `PostToolUse` or `AfterTool`, and checks Git at `Stop` or `AfterAgent`. OpenCode and Pi use a native plugin and extension respectively.
 
