@@ -22,7 +22,7 @@ export interface CounterLoopsConfig {
   subHarness: SubHarnessName;
   /** Program to run when `subHarness` is "custom". */
   subHarnessCommand?: string;
-  /** Extra arguments for the reviewer. */
+  /** Arguments of the custom program, where `{prompt}` stands for the prompt; extra ones for the others. */
   subHarnessArgs?: string[];
   /** Most times one user turn may be blocked. */
   maxIterations: number;

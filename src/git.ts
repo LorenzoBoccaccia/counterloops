@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { findOnPath, NATIVE_EXTENSIONS } from "./exec.js";
 import type { CommitDetails, CommitDetectionResult } from "./types.js";
 
 const GIT_TIMEOUT_MS = 30_000;
@@ -17,7 +18,9 @@ const FIXED_CONFIG = [
 
 /** Runs git and returns its stdout; throws if it fails. */
 function git(cwd: string, args: string[], maxBuffer = MAX_OUTPUT_BYTES): string {
-  return execFileSync("git", [...FIXED_CONFIG, ...args], {
+  const program = findOnPath("git", process.env, NATIVE_EXTENSIONS);
+  if (program === null) throw new Error("git was not found on PATH");
+  return execFileSync(program, [...FIXED_CONFIG, ...args], {
     cwd,
     encoding: "utf8",
     env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
@@ -54,6 +57,22 @@ export function getReflogTopSubject(cwd: string): string | null {
   return tryGit(cwd, ["log", "--walk-reflogs", "-1", "--format=%gs", "HEAD"]);
 }
 
+/**
+ * Where HEAD was before its newest reflog entry, if that is a commit made in
+ * the last `maxAgeMs`; otherwise null. The `sha` is null for a first commit.
+ */
+export function getRecentCommitBaseline(cwd: string, maxAgeMs: number): { sha: string | null } | null {
+  const log = tryGit(cwd, ["log", "--walk-reflogs", "-2", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD"]);
+  const [newest, previous] = (log ?? "").split("\n").map((line) => line.split("\0"));
+  const seconds = Number(/@\{(\d+)\}$/.exec(newest?.[1] ?? "")?.[1] ?? 0);
+  if (!isCommitEntry(newest?.[2] ?? "") || Date.now() - seconds * 1000 > maxAgeMs) return null;
+  return { sha: previous?.[0] ?? null };
+}
+
+function isCommitEntry(reflogSubject: string): boolean {
+  return /^commit(?: \([^)]*\))?:/.test(reflogSubject);
+}
+
 function resolveCommit(cwd: string, revision: string): string | null {
   // Anything starting with a dash would be read as an option.
   if (revision === "" || revision.startsWith("-")) return null;
@@ -74,7 +93,7 @@ export function detectNewCommit(
   if (headSha === lastCheckedCommit) return { detected: false, headSha, reason: "unchanged" };
   if (lastCheckedCommit === null) return { detected: true, headSha, reason: "initial-commit" };
   if (toolReportedCommit) return { detected: true, headSha, reason: "tool-reported" };
-  if (/^commit(?: \([^)]*\))?:/.test(getReflogTopSubject(cwd) ?? "")) {
+  if (isCommitEntry(getReflogTopSubject(cwd) ?? "")) {
     return { detected: true, headSha, reason: "reflog-commit" };
   }
   return { detected: false, headSha, reason: "non-commit-head-change" };

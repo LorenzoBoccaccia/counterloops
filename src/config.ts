@@ -24,9 +24,13 @@ const SUB_HARNESSES: readonly SubHarnessName[] = [
   "custom",
 ];
 
+/** Set to 1 to let `.counterloops.json` choose the program to run and its arguments. */
+export const ALLOW_REPO_COMMAND_VARIABLE = "COUNTERLOOPS_ALLOW_REPO_CMD";
+
 const ENV_KEYS = {
   subHarness: "COUNTERLOOPS_SUBHARNESS",
   subHarnessCommand: "COUNTERLOOPS_SUBHARNESS_CMD",
+  subHarnessArgs: "COUNTERLOOPS_SUBHARNESS_ARGS",
   maxIterations: "COUNTERLOOPS_MAX_ITERATIONS",
   timeoutMs: "COUNTERLOOPS_TIMEOUT_MS",
   diffMaxChars: "COUNTERLOOPS_DIFF_MAX_CHARS",
@@ -56,6 +60,11 @@ export function findConfigFile(cwd: string): string | null {
  * Loads the settings that apply to `cwd`. It never throws: a hook must not
  * break its harness over a bad setting, so invalid ones are reported to
  * `onWarning` and the next lower layer's value is kept.
+ *
+ * The file comes with the repository, which may be anyone's, so what it says
+ * about the program to run and its arguments is ignored unless the user set
+ * COUNTERLOOPS_ALLOW_REPO_CMD. A command in the environment is used unless
+ * COUNTERLOOPS_SUBHARNESS names another reviewer.
  */
 export function loadConfig(cwd: string, options: LoadConfigOptions = {}): CounterLoopsConfig {
   const env = options.env ?? process.env;
@@ -64,7 +73,15 @@ export function loadConfig(cwd: string, options: LoadConfigOptions = {}): Counte
 
   const file = findConfigFile(cwd);
   if (file !== null) {
-    applySettings(config, readConfigFile(file, warn), path.dirname(file), (key) => `${key} in ${file}`, warn);
+    const settings = readConfigFile(file, warn);
+    if (parseEnvValue("enabled", env[ALLOW_REPO_COMMAND_VARIABLE]?.trim() ?? "") !== true) {
+      for (const key of ["subHarnessCommand", "subHarnessArgs"]) {
+        if (settings[key] === undefined) continue;
+        warn(`Ignored ${key} in ${file}: set ${ALLOW_REPO_COMMAND_VARIABLE}=1 to trust it`);
+        delete settings[key];
+      }
+    }
+    applySettings(config, settings, path.dirname(file), (key) => `${key} in ${file}`, warn);
   }
 
   const fromEnv: Record<string, unknown> = {};
@@ -72,6 +89,7 @@ export function loadConfig(cwd: string, options: LoadConfigOptions = {}): Counte
     const value = env[name]?.trim();
     if (value) fromEnv[key] = parseEnvValue(key, value);
   }
+  if (fromEnv.subHarnessCommand !== undefined) fromEnv.subHarness ??= "custom";
   applySettings(config, fromEnv, cwd, (key) => ENV_KEYS[key as keyof typeof ENV_KEYS], warn);
   return config;
 }
@@ -103,6 +121,12 @@ function parseEnvValue(key: string, value: string): unknown {
       return value;
     case "subHarness":
       return value.toLowerCase();
+    case "subHarnessArgs":
+      try {
+        return JSON.parse(value);
+      } catch {
+        return value;
+      }
     default:
       return value;
   }
@@ -133,7 +157,7 @@ function applySettings(
 
   const command = take("subHarnessCommand", isText, "a non-empty string");
   if (command !== undefined) config.subHarnessCommand = command;
-  const args = take("subHarnessArgs", isStringArray, "an array of strings");
+  const args = take("subHarnessArgs", isStringArray, "a JSON array of strings");
   if (args !== undefined) config.subHarnessArgs = [...args];
   const stateDir = take("stateDir", isText, "a non-empty string");
   if (stateDir !== undefined) config.stateDir = path.resolve(baseDir, stateDir);
