@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">CounterLoops</title>
+  <desc id="description">A clockwise blue loop surrounded by four smaller counterclockwise coral loops.</desc>
+  <defs>
+    <radialGradient id="midnight" r="68%">
+      <stop stop-color="#1b2850"/>
+      <stop offset="1" stop-color="#080b18"/>
+    </radialGradient>
+    <linearGradient id="cool" x1="75%" y1="0%" x2="25%" y2="100%">
+      <stop stop-color="#60fff7"/>
+      <stop offset=".48" stop-color="#24bfff"/>
+      <stop offset="1" stop-color="#7365ff"/>
+    </linearGradient>
+    <linearGradient id="warm" x1="25%" y1="0%" x2="75%" y2="100%">
+      <stop stop-color="#ffbf59"/>
+      <stop offset=".47" stop-color="#ff745f"/>
+      <stop offset="1" stop-color="#ff398d"/>
+    </linearGradient>
+    <path id="eddy" fill="url(#warm)" d="M-58.56 -7.19 A59 59 0 1 0 0 -59 V-75 L-33 -47 L0 -19 V-35 A35 35 0 1 1 -34.739 -4.265 A12 12 0 0 0 -58.56 -7.19Z"/>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#midnight)"/>
+  <path transform="translate(256 256) rotate(-24)" fill="url(#cool)"
+        d="M110.586 -77.433 A135 135 0 1 1 0 -135 V-162 L60 -111 L0 -60 V-87 A87 87 0 1 0 71.266 -49.901 A24 24 0 0 1 110.586 -77.433Z"/>
+  <use xlink:href="#eddy" transform="translate(110 110) rotate(-60)"/>
+  <use xlink:href="#eddy" transform="translate(402 110) rotate(30)"/>
+  <use xlink:href="#eddy" transform="translate(402 402) rotate(120)"/>
+  <use xlink:href="#eddy" transform="translate(110 402) rotate(210)"/>
+</svg>
