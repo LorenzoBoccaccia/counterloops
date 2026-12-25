@@ -4,7 +4,7 @@
 
 # CounterLoops
 
-CounterLoops asks your coding agent to compare what it committed with what you asked for before it ends the turn.
+CounterLoops: ask your coding agent to compare what it committed with what you asked for before it ends the turn.
 
 ## How it works
 
