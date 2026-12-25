@@ -175,6 +175,24 @@ test("auto prefers the active harness, then goes by the fixed order", () => {
   assert.throws(() => resolveSubHarness({ ...DEFAULT_CONFIG, subHarness: "gemini" }, { env }), /gemini not found/);
 });
 
+test("auto passes over Kiro CLI, which is no built-in sub-harness", () => {
+  const bin = path.join(dir, "bin");
+  fakeProgram(bin, "kiro-cli");
+  fakeProgram(bin, "kiro");
+  const pi = fakeProgram(bin, "pi");
+  const env = { PATH: bin };
+  assert.deepEqual(resolveSubHarness({ ...DEFAULT_CONFIG }, { env, activeHarness: "kiro" }), {
+    name: "pi",
+    command: pi,
+    args: ["-p", "--no-tools"],
+  });
+  assert.throws(() => resolveSubHarness({ ...DEFAULT_CONFIG }, { env: { PATH: path.join(dir, "none") }, activeHarness: "kiro" }), (error: Error) => {
+    assert.match(error.message, /not found on PATH/);
+    assert.doesNotMatch(error.message, /kiro/);
+    return true;
+  });
+});
+
 test("programs are not taken from relative PATH entries", () => {
   fakeProgram(dir, "codex");
   const relative = path.relative(process.cwd(), dir);

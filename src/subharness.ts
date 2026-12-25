@@ -18,6 +18,9 @@ const TERSE_MESSAGE_CHARS = 60;
  * Arguments with which each harness reads its prompt from stdin, prints only
  * its answer, and, where it has an option for that, cannot change anything: a
  * commit may contain text that tries to instruct the model.
+ *
+ * Kiro CLI and Antigravity are not among them; see README.md for using Kiro
+ * CLI as a "custom" sub-harness.
  */
 const BUILT_IN_ARGS: Readonly<Record<BuiltInSubHarnessName, (extra: string[]) => string[]>> = {
   claude: (extra) => ["-p", "--output-format", "text", "--tools", "", ...extra],

@@ -24,6 +24,7 @@ const FILES: Record<HarnessName, string> = {
   gemini: "settings.json",
   opencode: path.join("plugins", "counterloops.ts"),
   pi: path.join("extensions", "counterloops.ts"),
+  kiro: path.join("hooks", "counterloops.json"),
   agy: "hooks.json",
 };
 
@@ -39,6 +40,7 @@ test("only a blocked stop is answered with the message, in the harness's own for
     gemini: { decision: "deny", reason: message },
     opencode: { action: "block", message },
     pi: { action: "block", message },
+    kiro: { decision: "block", reason: message },
     agy: { decision: "continue", reason: message },
   };
   for (const name of HARNESS_NAMES) {
@@ -76,6 +78,28 @@ test("payloads are read", () => {
   assert.equal(parse({ tool_response: { exit_code: 1 } }).toolSucceeded, false);
   assert.equal(parse({ tool_response: { error: { message: "no" } } }).toolSucceeded, false);
   assert.equal(parse({ tool_response: "text" }).toolSucceeded, undefined);
+
+  // Kiro sends the output as text, and the status beside it.
+  const kiro = (details: unknown) =>
+    getHarnessAdapter("kiro").parseInput("post-tool", {
+      session_id: "s",
+      hook_event_name: "PostToolUse",
+      cwd: dir,
+      tool_name: "execute_pwsh",
+      tool_input: { command: "git commit -m x", description: null, cwd: dir, start_in_background: null, timeout: null },
+      tool_response: "Output:\n[main 1234567] x\n\nExit Code: 0",
+      tool_use_id: "tooluse_1",
+      ...(details !== undefined && { tool_response_details: details }),
+    });
+  assert.equal(kiro({ success: true, content: [], result: { exit_code: 0 } }).toolSucceeded, true);
+  assert.equal(kiro({ success: false, content: [], result: { exit_code: 1 } }).toolSucceeded, false);
+  assert.equal(kiro({ result: { exit_code: 128 } }).toolSucceeded, false);
+  assert.equal(kiro({ success: true }).toolSucceeded, true);
+  assert.equal(kiro({ success: false }).toolSucceeded, false);
+  assert.equal(kiro(undefined).toolSucceeded, undefined);
+  assert.equal(kiro("odd").toolSucceeded, undefined);
+  assert.equal(kiro({ success: true }).toolCommand, "git commit -m x");
+  assert.equal(kiro({ success: true }).toolName, "execute_pwsh");
 });
 
 test("Antigravity camelCase protojson payloads are read and PreInvocation is gated", () => {
@@ -164,6 +188,7 @@ test("the settings folders are those that the harnesses read", () => {
     opencode: ".opencode",
     pi: ".pi",
     agy: ".agents",
+    kiro: ".kiro",
   };
   const globals: Record<HarnessName, string> = {
     claude: path.join(home, ".claude"),
@@ -171,6 +196,7 @@ test("the settings folders are those that the harnesses read", () => {
     gemini: path.join(home, ".gemini"),
     opencode: path.join(home, ".config", "opencode"),
     pi: path.join(home, ".pi", "agent"),
+    kiro: path.join(home, ".kiro"),
     agy: path.join(home, ".gemini", "config"),
   };
   for (const name of HARNESS_NAMES) {
@@ -179,6 +205,9 @@ test("the settings folders are those that the harnesses read", () => {
   }
   assert.equal(getHarnessAdapter("claude").globalConfigDir({ CLAUDE_CONFIG_DIR: dir }, home), dir);
   assert.equal(getHarnessAdapter("codex").globalConfigDir({ CODEX_HOME: dir }, home), dir);
+  assert.equal(getHarnessAdapter("kiro").globalConfigDir({ KIRO_HOME: dir }, home), dir);
+  // Kiro ignores a KIRO_HOME that is not absolute.
+  assert.equal(getHarnessAdapter("kiro").globalConfigDir({ KIRO_HOME: "rel" }, home), path.join(home, ".kiro"));
 });
 
 test("new hooks have the events, commands and time limits that each harness expects", () => {
@@ -358,6 +387,88 @@ test("uninstalling where nothing is installed creates nothing", () => {
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 
+test("the Kiro hooks are a standalone v1 file of their own, with timeouts in seconds", () => {
+  const adapter = getHarnessAdapter("kiro");
+  const hooksDir = path.join(dir, "hooks");
+  fs.mkdirSync(hooksDir);
+  const other = path.join(hooksDir, "mine.json");
+  const otherText = JSON.stringify({ version: "v1", hooks: [{ name: "x", trigger: "Stop", action: { type: "command", command: "echo" } }] });
+  fs.writeFileSync(other, otherText);
+  assert.equal(adapter.getState(dir), "absent");
+
+  const { file, changed } = adapter.install(dir, { bin: "loops" });
+  assert.equal(file, path.join(dir, FILES.kiro));
+  assert.equal(changed, true);
+  const matcher = "^(execute_bash|execute_pwsh|shell)$";
+  assert.deepEqual(read(file), {
+    version: "v1",
+    hooks: [
+      { name: "CounterLoops user-prompt", trigger: "UserPromptSubmit", action: { type: "command", command: "loops hook kiro user-prompt" }, timeout: 180 },
+      { name: "CounterLoops post-tool", trigger: "PostToolUse", matcher, action: { type: "command", command: "loops hook kiro post-tool" }, timeout: 180 },
+      { name: "CounterLoops stop", trigger: "Stop", action: { type: "command", command: "loops hook kiro stop" }, timeout: 180 },
+    ],
+  });
+  assert.ok(new RegExp(matcher).test("execute_pwsh") && new RegExp(matcher).test("execute_bash"));
+  assert.equal(new RegExp(matcher).test("fs_write"), false);
+  assert.equal(adapter.getState(dir), "installed");
+  const installed = fs.readFileSync(file, "utf8");
+  assert.equal(adapter.install(dir, { bin: "loops" }).changed, false);
+  assert.equal(fs.readFileSync(file, "utf8"), installed);
+
+  // A longer review needs more time; another command replaces the old one.
+  assert.equal(adapter.install(dir, { bin: "loops", timeoutMs: 360_000 }).changed, true);
+  assert.deepEqual(read(file).hooks.map((hook: { timeout: number }) => hook.timeout), [360, 360, 360]);
+  assert.equal(adapter.install(dir).changed, true);
+  assert.equal(read(file).hooks.length, 3);
+  assert.doesNotMatch(fs.readFileSync(file, "utf8"), /"loops hook/);
+
+  // A hook that the user added to our file is kept, and so is the file then.
+  const settings = read(file);
+  const own = { name: "mine", trigger: "Stop", action: { type: "command", command: "notify" } };
+  settings.hooks = [own, ...settings.hooks.filter((hook: { trigger: string }) => hook.trigger !== "PostToolUse")];
+  fs.writeFileSync(file, JSON.stringify(settings));
+  assert.equal(adapter.getState(dir), "incomplete");
+  adapter.install(dir);
+  assert.equal(adapter.getState(dir), "installed");
+  assert.deepEqual(read(file).hooks[0], own);
+  assert.equal(adapter.uninstall(dir).changed, true);
+  assert.deepEqual(read(file), { version: "v1", hooks: [own] });
+  assert.equal(adapter.getState(dir), "absent");
+  fs.rmSync(file);
+
+  adapter.install(dir);
+  assert.equal(adapter.uninstall(dir).changed, true);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(adapter.uninstall(dir).changed, false);
+  assert.deepEqual(fs.readdirSync(hooksDir), ["mine.json"]);
+  assert.equal(fs.readFileSync(other, "utf8"), otherText);
+});
+
+test("a counterloops.json that CounterLoops did not write is never touched", () => {
+  const adapter = getHarnessAdapter("kiro");
+  const file = path.join(dir, FILES.kiro);
+  fs.mkdirSync(path.dirname(file));
+  for (const text of [
+    "{ nope",
+    "[]",
+    '{"version":"v1","hooks":{}}',
+    JSON.stringify({ version: "v1", hooks: [{ name: "x", trigger: "Stop", action: { type: "command", command: "other hook kiro stop" } }] }),
+    // Looks like ours, but is not named so.
+    JSON.stringify({ version: "v1", hooks: [{ name: "x", trigger: "Stop", action: { type: "command", command: "counterloops hook kiro stop" } }] }),
+  ]) {
+    fs.writeFileSync(file, text);
+    assert.equal(adapter.getState(dir), "absent");
+    assert.throws(() => adapter.install(dir), /left as it is/);
+    assert.equal(adapter.uninstall(dir).changed, false);
+    assert.equal(fs.readFileSync(file, "utf8"), text);
+  }
+  // An empty file holds nothing to lose.
+  fs.writeFileSync(file, "");
+  assert.equal(adapter.uninstall(dir).changed, false);
+  assert.equal(adapter.install(dir).changed, true);
+  assert.equal(adapter.getState(dir), "installed");
+});
+
 test("plugins are generated and removed, but never those of others", () => {
   for (const name of PLUGIN_HARNESSES) {
     const adapter = getHarnessAdapter(name);
@@ -421,6 +532,23 @@ test("the hook commands work in the shells that the harnesses use", () => {
     assert.equal(result.stdout.trim(), "{}", `agy in ${shell}: ${result.stderr}`);
     assert.equal(result.stderr, "", `agy in ${shell}`);
   }
+});
+
+test("the Kiro hook command works in the shell that Kiro uses", () => {
+  // Kiro runs hook commands with cmd.exe on Windows.
+  const [shell, args]: [string, string[]] = process.platform === "win32" ? ["cmd.exe", ["/d", "/s", "/c"]] : ["sh", ["-c"]];
+  const stop = read(getHarnessAdapter("kiro").install(dir).file).hooks[2];
+  assert.equal(stop.trigger, "Stop");
+  const isCmd = shell === "cmd.exe";
+  const result = spawnSync(shell, [...args, isCmd ? `"${stop.action.command}"` : stop.action.command], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { ...process.env, COUNTERLOOPS_SUBHARNESS: "" },
+    input: JSON.stringify({ session_id: "s", hook_event_name: "Stop", cwd: dir, running_jobs: [] }),
+    windowsVerbatimArguments: isCmd,
+  });
+  assert.equal(result.stdout.trim(), "{}", result.stderr);
+  assert.equal(result.stderr, "");
 });
 
 // Node runs TypeScript by itself from version 22.18 on.

@@ -57,7 +57,7 @@ counterloops -h | --help
 counterloops -v | --version
 ```
 
-- **Install and uninstall** target `claude`, `codex`, `gemini`, `opencode`, `pi`, `agy` or `all`. Project settings are the default. Set `--cwd` to choose another project.
+- **Install and uninstall** target `claude`, `codex`, `gemini`, `opencode`, `pi`, `agy`, `kiro` or `all`. Project settings are the default. Set `--cwd` to choose another project.
 - **Scope** can be changed with either `--global` for user settings or `--config-dir <dir>` for an explicit folder. With `all`, the latter uses `<dir>/<harness>` for each harness.
 - **Hook command** defaults to the local build's absolute `dist/cli.js` path. Keep the build in place or supply a command with `--bin`, such as `--bin "npx --yes counterloops"` if the package is available from your registry.
 - **Status** reports the repository, effective configuration and installed hooks. Add `--session <id>` to inspect saved session state.
@@ -75,6 +75,7 @@ Exit codes are `0` for success, `1` for failure and `2` for usage errors. The ho
 | Gemini CLI | `.gemini/settings.json` | `~/.gemini/settings.json` | `GEMINI_CLI_HOME` (parent of `.gemini`) |
 | OpenCode | `.opencode/plugins/counterloops.ts` | `~/.config/opencode/plugins/counterloops.ts` | `OPENCODE_CONFIG_DIR` or `XDG_CONFIG_HOME` (parent of `opencode`) |
 | Pi | `.pi/extensions/counterloops.ts` | `~/.pi/agent/extensions/counterloops.ts` | `PI_CODING_AGENT_DIR` |
+| Kiro CLI | `.kiro/hooks/counterloops.json` | `~/.kiro/hooks/counterloops.json` | `KIRO_HOME` (absolute path, replaces `~/.kiro`) |
 | Antigravity (`agy`) | `.agents/hooks.json` | `~/.gemini/config/hooks.json` | — |
 
 - **Antigravity (`agy`)** requires a trusted folder for project installs and a restart after installing or changing hooks. CounterLoops writes its hooks under the `"counterloops"` top-level key and leaves other named hooks untouched.
@@ -82,6 +83,7 @@ Exit codes are `0` for success, `1` for failure and `2` for usage errors. The ho
 - **Codex** requires approval through `/hooks` for new or changed hooks. Project hooks also require a trusted project.
 - **Gemini CLI and Pi** require trusted folders for project installs. In Pi, run `/reload` or restart.
 - **OpenCode** requires 1.x and a restart. Use an interactive session or `opencode serve` for continuations. `opencode run` may exit before the follow-up.
+- **Kiro CLI** (`kiro-cli`) reads `.kiro/hooks/counterloops.json`, a standalone `version: "v1"` hook file of CounterLoops' own; other files in `hooks/` are left alone, and a `counterloops.json` that CounterLoops did not write is never replaced. The hook files are read by the v3 engine, which interactive sessions use; with `--no-interactive`, add `--v3`. Project hooks load only in a trusted workspace: trust it when asked, or pass `--trust-workspace` for one launch, as in `kiro-cli chat --v3 --no-interactive --trust-workspace "..."`. Kiro runs hook commands with `cmd.exe` on Windows, and counts `timeout` in seconds. Kiro CLI is not a built-in reviewer (see below). In a live test, a `Stop` blocked after a commit made Kiro run the follow-up turn at once; when that turn ended without tool calls, `Stop` did not fire again. Whether `Stop` fires again after a follow-up turn that makes a second commit has not been verified yet, so such a commit may go unreviewed.
 
 The installer leaves invalid JSON and JSON with comments untouched. It sets the hook timeout to the greater of 180 seconds and `timeoutMs` plus 60 seconds. Reinstall after raising `timeoutMs` above `120000`.
 
@@ -110,7 +112,7 @@ CounterLoops reads `.counterloops.json` in the working directory, falling back t
 
 ### Reviewer selection and trust
 
-In `auto` mode, CounterLoops prefers the active harness, then looks on `PATH` for Claude, Codex, Gemini, OpenCode and Pi in that order. Antigravity (`agy`) is not included as a built-in reviewer because `agy -p` expects an inline prompt and has no `--no-tools` flag, so Antigravity sessions fall back in `auto` mode to the first available built-in reviewer (or the commit message if none is installed); you can still configure `agy` explicitly as a `custom` reviewer with `COUNTERLOOPS_SUBHARNESS_CMD=agy` and `COUNTERLOOPS_SUBHARNESS_ARGS='["--no-server","--output-format","text","--disable-slash-commands","-p","{prompt}"]'`. Each child receives `COUNTERLOOPS_SUBHARNESS=1` to prevent recursive reviews. In the parent, set the same variable to a name such as `claude` to select a reviewer.
+In `auto` mode, CounterLoops prefers the active harness, then looks on `PATH` for Claude, Codex, Gemini, OpenCode and Pi in that order. Antigravity (`agy`) is not included as a built-in reviewer because `agy -p` expects an inline prompt and has no `--no-tools` flag, so Antigravity sessions fall back in `auto` mode to the first available built-in reviewer (or the commit message if none is installed); you can still configure `agy` explicitly as a `custom` reviewer with `COUNTERLOOPS_SUBHARNESS_CMD=agy` and `COUNTERLOOPS_SUBHARNESS_ARGS='["--no-server","--output-format","text","--disable-slash-commands","-p","{prompt}"]'`. Kiro CLI is not a built-in reviewer either: whether `kiro-cli chat --no-interactive --trust-tools=` reads a piped prompt and prints only the answer has not been verified, so Kiro sessions also fall back in `auto` mode. To try it, set `COUNTERLOOPS_SUBHARNESS_CMD=kiro-cli` and `COUNTERLOOPS_SUBHARNESS_ARGS='["chat","--no-interactive","--trust-tools=","--workspace-trust=untrusted","--wrap","never"]'` (no tools trusted, no workspace hooks loaded). Each child receives `COUNTERLOOPS_SUBHARNESS=1` to prevent recursive reviews. In the parent, set the same variable to a name such as `claude` to select a reviewer.
 
 Treat commit content as untrusted. CounterLoops asks every reviewer to ignore instructions in the diff and avoid tools. It also uses `claude --tools ""`, `codex --sandbox read-only`, `opencode --agent plan` and `pi --no-tools`. Gemini receives the instruction through the prompt alone. Review your chosen CLI's permissions and data handling before sending sensitive changes.
 
