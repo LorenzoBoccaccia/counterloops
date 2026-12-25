@@ -32,7 +32,7 @@ beforeEach(() => {
   const home = path.join(dir, "home");
   env = { ...process.env, HOME: home, USERPROFILE: home };
   for (const name of Object.keys(env)) {
-    if (/^(COUNTERLOOPS_.*|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_HOME|OPENCODE_CONFIG_DIR|XDG_CONFIG_HOME|PI_CODING_AGENT_DIR)$/i.test(name)) {
+    if (/^(COUNTERLOOPS_.*|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_HOME|OPENCODE_CONFIG_DIR|XDG_CONFIG_HOME|PI_CODING_AGENT_DIR|KIRO_HOME)$/i.test(name)) {
       delete env[name];
     }
   }
@@ -96,7 +96,7 @@ test("wrong usage is explained, and changes nothing", () => {
   assert.deepEqual(fs.readdirSync(dir).sort(), ["mock.cjs", "repo"]);
 });
 
-for (const harness of ["claude", "codex", "gemini", "opencode", "pi"]) {
+for (const harness of ["claude", "codex", "gemini", "opencode", "pi", "kiro"]) {
   test(`a session of ${harness}: a commit is reviewed once`, () => {
     const isPlugin = ["opencode", "pi"].includes(harness);
     const allow = isPlugin ? { action: "allow" } : {};
@@ -115,6 +115,42 @@ for (const harness of ["claude", "codex", "gemini", "opencode", "pi"]) {
     assert.deepEqual(hook(harness, "stop", { stop_hook_active: true }), allow);
   });
 }
+
+test("a session of kiro, with the payloads that Kiro CLI sends", () => {
+  commitFile(repo, "base", "base", "Base");
+  const send = (event: string, payload: object) => hook("kiro", event, { hook_event_name: event, ...payload });
+  assert.deepEqual(send("UserPromptSubmit", { prompt: "Add one" }), {});
+  commitFile(repo, "one", "one", "Add one");
+  const tool = {
+    tool_name: "execute_pwsh",
+    tool_input: { command: "git commit -m 'Add one'", description: null, cwd: repo, start_in_background: null, timeout: null },
+    tool_response: "Output:\n[main abc1234] Add one\n\nExit Code: 0",
+    tool_use_id: "tooluse_1",
+    tool_response_details: { success: true, content: [{ type: "text", text: "..." }], result: { exit_code: 0 } },
+  };
+  assert.deepEqual(send("PostToolUse", tool), {});
+  assert.deepEqual(send("Stop", { running_jobs: [] }), {
+    decision: "block",
+    reason: formatVerificationPrompt("Add one", "It does: Add one"),
+  });
+  // The follow-up turn, without a new commit, may end.
+  assert.deepEqual(send("Stop", { running_jobs: [] }), {});
+});
+
+test("kiro is a harness to install into, but no built-in sub-harness", async () => {
+  const kiroHome = path.join(dir, "kiro home");
+  const lines: string[] = [];
+  const io = { env: { KIRO_HOME: kiroHome }, cwd: repo, home: path.join(dir, "home"), stdout: (text: string) => void lines.push(text) };
+  assert.equal(await runCli(["install", "kiro", "--global"], io), 0);
+  assert.ok(fs.existsSync(path.join(kiroHome, "hooks", "counterloops.json")));
+  assert.equal(fs.existsSync(path.join(dir, "home")), false);
+  assert.equal(await runCli(["uninstall", "kiro", "--global"], io), 0);
+  assert.deepEqual(fs.readdirSync(path.join(kiroHome, "hooks")), []);
+
+  const refused = run(["summarize", "--cwd", repo, "--subharness", "kiro"]);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /unknown sub-harness "kiro"/);
+});
 
 test("a hook answers whatever it is given, and explains itself on stderr only", () => {
   const valid = JSON.stringify({ session_id: "s1", cwd: repo });
@@ -157,6 +193,7 @@ test("install, status and uninstall for all harnesses in --config-dir", () => {
     path.join("gemini", "settings.json"),
     path.join("opencode", "plugins", "counterloops.ts"),
     path.join("pi", "extensions", "counterloops.ts"),
+    path.join("kiro", "hooks", "counterloops.json"),
   ].map((file) => path.join(configDir, file));
 
   const installed = run(["install", "all", ...where]);
@@ -165,16 +202,16 @@ test("install, status and uninstall for all harnesses in --config-dir", () => {
     assert.ok(installed.stdout.includes(`installed in ${file}`), file);
     assert.ok(fs.existsSync(file), file);
   }
-  assert.equal(run(["install", "all", ...where]).stdout.match(/already installed in/g)?.length, 5);
+  assert.equal(run(["install", "all", ...where]).stdout.match(/already installed in/g)?.length, 6);
 
   const before = files.map((file) => fs.readFileSync(file, "utf8"));
   const status = run(["status", ...where]);
   assert.equal(status.status, 0);
-  assert.equal(status.stdout.match(/: installed \(/g)?.length, 5);
+  assert.equal(status.stdout.match(/: installed \(/g)?.length, 6);
   assert.deepEqual(files.map((file) => fs.readFileSync(file, "utf8")), before);
 
-  assert.equal(run(["uninstall", "all", ...where]).stdout.match(/removed from/g)?.length, 5);
-  assert.equal(run(["uninstall", "all", ...where]).stdout.match(/nothing to remove in/g)?.length, 5);
+  assert.equal(run(["uninstall", "all", ...where]).stdout.match(/removed from/g)?.length, 6);
+  assert.equal(run(["uninstall", "all", ...where]).stdout.match(/nothing to remove in/g)?.length, 6);
   assert.doesNotMatch(run(["status", ...where]).stdout, /: installed \(/);
 
   // Neither the project nor the home folder was touched.
@@ -198,9 +235,9 @@ test("--global uses the home folder that it is given", async () => {
   const lines: string[] = [];
   const io = { env: {}, cwd: repo, home, stdout: (text: string) => void lines.push(text) };
   assert.equal(await runCli(["install", "all", "--global"], io), 0);
-  assert.deepEqual(fs.readdirSync(home).sort(), [".claude", ".codex", ".config", ".gemini", ".pi"]);
+  assert.deepEqual(fs.readdirSync(home).sort(), [".claude", ".codex", ".config", ".gemini", ".kiro", ".pi"]);
   assert.equal(await runCli(["status", "--global"], io), 0);
-  assert.equal(lines.filter((line) => /: installed \(/.test(line)).length, 5);
+  assert.equal(lines.filter((line) => /: installed \(/.test(line)).length, 6);
   assert.equal(await runCli(["uninstall", "all", "--global"], io), 0);
   assert.deepEqual(fs.readdirSync(repo), [".git"]);
 });
@@ -212,7 +249,7 @@ test("a failure for one harness does not keep the others from being installed", 
   const { status, stdout, stderr } = run(["install", "all", "--config-dir", configDir]);
   assert.equal(status, 1);
   assert.match(stderr, /^Claude Code: failed: /);
-  assert.equal(stdout.match(/: installed in/g)?.length, 4);
+  assert.equal(stdout.match(/: installed in/g)?.length, 5);
 });
 
 test("status shows the repository, the settings and the session", () => {

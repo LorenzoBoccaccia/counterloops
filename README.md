@@ -57,7 +57,7 @@ counterloops -h | --help
 counterloops -v | --version
 ```
 
-- **Install and uninstall** target `claude`, `codex`, `gemini`, `opencode`, `pi` or `all`. Project settings are the default. Set `--cwd` to choose another project.
+- **Install and uninstall** target `claude`, `codex`, `gemini`, `opencode`, `pi`, `kiro` or `all`. Project settings are the default. Set `--cwd` to choose another project.
 - **Scope** can be changed with either `--global` for user settings or `--config-dir <dir>` for an explicit folder. With `all`, the latter uses `<dir>/<harness>` for each harness.
 - **Hook command** defaults to the local build's absolute `dist/cli.js` path. Keep the build in place or supply a command with `--bin`, such as `--bin "npx --yes counterloops"` if the package is available from your registry.
 - **Status** reports the repository, effective configuration and installed hooks. Add `--session <id>` to inspect saved session state.
@@ -75,11 +75,13 @@ Exit codes are `0` for success, `1` for failure and `2` for usage errors. The ho
 | Gemini CLI | `.gemini/settings.json` | `~/.gemini/settings.json` | `GEMINI_CLI_HOME` (parent of `.gemini`) |
 | OpenCode | `.opencode/plugins/counterloops.ts` | `~/.config/opencode/plugins/counterloops.ts` | `OPENCODE_CONFIG_DIR` or `XDG_CONFIG_HOME` (parent of `opencode`) |
 | Pi | `.pi/extensions/counterloops.ts` | `~/.pi/agent/extensions/counterloops.ts` | `PI_CODING_AGENT_DIR` |
+| Kiro CLI | `.kiro/hooks/counterloops.json` | `~/.kiro/hooks/counterloops.json` | `KIRO_HOME` (absolute path, replaces `~/.kiro`) |
 
 - **Claude Code** [limits consecutive stop-hook continuations](https://code.claude.com/docs/en/hooks#stop) to eight by default. Tool calls reset the count. Adjust it with `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`.
 - **Codex** requires approval through `/hooks` for new or changed hooks. Project hooks also require a trusted project.
 - **Gemini CLI and Pi** require trusted folders for project installs. In Pi, run `/reload` or restart.
 - **OpenCode** requires 1.x and a restart. Use an interactive session or `opencode serve` for continuations. `opencode run` may exit before the follow-up.
+- **Kiro CLI** (`kiro-cli`) reads `.kiro/hooks/counterloops.json`, a standalone `version: "v1"` hook file of CounterLoops' own; other files in `hooks/` are left alone, and a `counterloops.json` that CounterLoops did not write is never replaced. The hook files are read by the v3 engine, which interactive sessions use; with `--no-interactive`, add `--v3`. Project hooks load only in a trusted workspace: trust it when asked, or pass `--trust-workspace` for one launch, as in `kiro-cli chat --v3 --no-interactive --trust-workspace "..."`. Kiro runs hook commands with `cmd.exe` on Windows, and counts `timeout` in seconds. Kiro CLI is not a built-in reviewer; use it through `custom` if you want it to write the summaries.
 
 The installer leaves invalid JSON and JSON with comments untouched. It sets the hook timeout to the greater of 180 seconds and `timeoutMs` plus 60 seconds. Reinstall after raising `timeoutMs` above `120000`.
 

@@ -47,13 +47,18 @@ function readCommand(toolInput: unknown): string | undefined {
 /** Whether the tool succeeded, or undefined if the payload does not say. */
 function readSuccess(record: Record<string, unknown>): boolean | undefined {
   const response = asRecord(record.tool_response) ?? {};
-  for (const source of [record, response]) {
+  // Kiro sends the output as text in tool_response, and its status here.
+  const details = asRecord(record.tool_response_details) ?? {};
+  const result = asRecord(details.result) ?? {};
+  for (const source of [record, response, details]) {
     if (source.is_error === true || source.isError === true || source.success === false || source.error) return false;
   }
   if (response.interrupted === true) return false;
-  const exitCode = response.exit_code ?? response.exitCode;
+  const exitCode = response.exit_code ?? response.exitCode ?? result.exit_code ?? result.exitCode;
   if (typeof exitCode === "number") return exitCode === 0;
-  return record.is_error === false || response.is_error === false || response.success === true ? true : undefined;
+  return record.is_error === false || response.is_error === false || response.success === true || details.success === true
+    ? true
+    : undefined;
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | null {

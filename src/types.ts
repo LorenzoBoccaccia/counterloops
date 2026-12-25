@@ -1,11 +1,14 @@
 /** Agent harnesses whose hooks CounterLoops can be installed into. */
-export type HarnessName = "claude" | "codex" | "gemini" | "opencode" | "pi";
+export type HarnessName = "claude" | "codex" | "gemini" | "opencode" | "pi" | "kiro";
+
+/** Harnesses that can also run the review, as a sub-harness of their own. */
+export type ReviewerName = Exclude<HarnessName, "kiro">;
 
 /**
  * Harness that runs the review. "auto" picks one that is available; "custom"
  * runs `CounterLoopsConfig.subHarnessCommand`.
  */
-export type SubHarnessName = HarnessName | "auto" | "custom";
+export type SubHarnessName = ReviewerName | "auto" | "custom";
 
 /** Harness-independent name of the hook being handled. */
 export type HookEventName = "user-prompt" | "post-tool" | "stop";
